@@ -1,0 +1,26 @@
+.env
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.log
+
+# Local database, caches, and generated exports
+valuation_studio.db
+valuation_studio.db-wal
+valuation_studio.db-shm
+valuation_studio.db-journal
+valuation_results_matrix.json
+valuation_master_screener.csv
+damodaran_valuations.csv
+batch_checkpoint.json
+dossier_cache.json
+industry_map_cache.json
+
+# Course materials and local workspace helpers
+Valuation Course/
+.scratch/
+AGENTS.md
+GLOSSARY.md
+docs/agents/
+check_services.py
