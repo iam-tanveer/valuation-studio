@@ -14,11 +14,15 @@ Features:
 Run:
     .venv\\Scripts\\python.exe app.py
 """
+import gzip
 import importlib.util
 import json
 import math
 import os
+import shutil
 import sys
+import tempfile
+import threading
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -55,15 +59,60 @@ from valuation_logic import (
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MATRIX_FILE = os.path.join(BASE_DIR, "valuation_results_matrix.json")
 DB_FILE = None
+GZIP_DB_SNAPSHOT = os.path.join(BASE_DIR, "data", "valuation_studio.db.gz")
 BACKTEST_FILE = os.path.join(BASE_DIR, "historical_backtest_results.csv")
 TEMPLATE_FILE = os.path.join(BASE_DIR, "templates", "index.html")
 PORT = 8050
+
+_DB_PREPARE_LOCK = threading.Lock()
+_TMP_RUNTIME_DB = os.path.join(tempfile.gettempdir(), "valuation_studio_runtime.db")
+
+SHOWCASE_MODE_MESSAGE = (
+    "Live AI valuations are disabled in the public showcase to protect API credits. "
+    "Explore all 347 pre-computed studies, interactive What-If & Reverse-DCF heatmaps, "
+    "and the 110-equity Blind Backtest Lab — or clone github.com/iam-tanveer/valuation-studio "
+    "to run live Gemini + SEC EDGAR valuations locally."
+)
+
+
+def is_showcase_mode() -> bool:
+    """Return True when live LLM/SEC valuations should be disabled (default on Vercel)."""
+    raw = (os.getenv("VALUATION_SHOWCASE_MODE") or "").strip().lower()
+    if raw in ("1", "true", "yes"):
+        return True
+    if raw in ("0", "false", "no"):
+        return False
+    return bool(os.getenv("VERCEL"))
+
+
+def _ensure_writable_runtime_db(source_db: str) -> str:
+    """Materialize a writable SQLite copy in temp storage for read-only deployments."""
+    with _DB_PREPARE_LOCK:
+        if os.path.exists(_TMP_RUNTIME_DB) and os.path.getsize(_TMP_RUNTIME_DB) > 0:
+            return _TMP_RUNTIME_DB
+        tmp_stage = f"{_TMP_RUNTIME_DB}.{os.getpid()}.tmp"
+        if os.path.exists(source_db):
+            shutil.copyfile(source_db, tmp_stage)
+            os.replace(tmp_stage, _TMP_RUNTIME_DB)
+        elif os.path.exists(GZIP_DB_SNAPSHOT):
+            with gzip.open(GZIP_DB_SNAPSHOT, "rb") as src, open(tmp_stage, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+            os.replace(tmp_stage, _TMP_RUNTIME_DB)
+        return _TMP_RUNTIME_DB
 
 
 def _active_db_path():
     if DB_FILE:
         return DB_FILE
-    return os.path.join(os.path.dirname(os.path.abspath(MATRIX_FILE)), "valuation_studio.db")
+    local_db = os.path.join(os.path.dirname(os.path.abspath(MATRIX_FILE)), "valuation_studio.db")
+    is_default_matrix = os.path.abspath(MATRIX_FILE) == os.path.abspath(
+        os.path.join(BASE_DIR, "valuation_results_matrix.json")
+    )
+    if os.getenv("VERCEL") and is_default_matrix:
+        return _ensure_writable_runtime_db(local_db)
+    if not os.path.exists(local_db) and is_default_matrix and os.path.exists(GZIP_DB_SNAPSHOT):
+        return _ensure_writable_runtime_db(local_db)
+    return local_db
 
 
 def _get_store():
@@ -440,6 +489,7 @@ def load_overview_data():
         "backtest_rows": backtest_rows,
         "backtest_summary": backtest_summary,
         "ginzu_demo": ginzu_demo_study().to_dict(include_sensitivity=True),
+        "showcase_mode": is_showcase_mode(),
     }
 
 
@@ -527,6 +577,23 @@ class DashboardHandler(BaseHTTPRequestHandler):
         self.wfile.flush()
 
     def _handle_value_request(self, ticker, as_of, *, stream):
+        if is_showcase_mode():
+            if not stream:
+                self._send_json(
+                    {"error": SHOWCASE_MODE_MESSAGE, "showcase_mode": True},
+                    status=403,
+                )
+                return
+            self._send_sse_headers()
+            try:
+                self._send_sse_event(
+                    "error",
+                    {"error": SHOWCASE_MODE_MESSAGE, "status": 403, "showcase_mode": True},
+                )
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+            return
+
         if not stream:
             if not ticker:
                 self._send_json({"error": "Ticker is required."}, status=400)

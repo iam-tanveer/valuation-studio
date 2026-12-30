@@ -1,5 +1,6 @@
 .env
 .venv/
+.vercel/
 __pycache__/
 *.py[cod]
 .pytest_cache/
@@ -24,3 +25,6 @@ AGENTS.md
 GLOSSARY.md
 docs/agents/
 check_services.py
+
+.vercel
+.env*

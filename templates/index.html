@@ -714,7 +714,7 @@
   <div class="brand">
     <div class="brand-icon">D</div>
     <div>
-      <h1>Damodaran Valuation Studio</h1>
+      <h1>Damodaran Valuation Studio <span id="showcaseBadge" class="badge indigo" style="display:none;margin-left:8px;vertical-align:middle;">Public Showcase</span></h1>
       <p>Story &rarr; Numbers &rarr; Value &bull; Cell-for-Cell Ginzu FCFF Engine</p>
     </div>
   </div>
@@ -1347,6 +1347,22 @@
       STATE.screener = data.screener || [];
       STATE.backtest_rows = data.backtest_rows || [];
       STATE.backtest_summary = data.backtest_summary || {};
+      STATE.showcase_mode = Boolean(data.showcase_mode);
+
+      if (STATE.showcase_mode) {
+        const badge = document.getElementById('showcaseBadge');
+        if (badge && badge.style) badge.style.display = 'inline-flex';
+        const liveBtn = document.getElementById('runLiveBtn');
+        if (liveBtn) {
+          liveBtn.textContent = 'Live AI (Local Only)';
+          liveBtn.className = 'secondary';
+          liveBtn.title = 'Live Gemini + SEC EDGAR runs are disabled in the public showcase to protect API credits. Select any of the 347 pre-computed studies or run locally.';
+        }
+        const liveInput = document.getElementById('liveTickerInput');
+        if (liveInput) {
+          liveInput.placeholder = 'Search 347 studies (e.g. NVDA, AAPL)';
+        }
+      }
 
       const sel = document.getElementById('savedSelect');
       sel.innerHTML = '<option value="GINZU_DEMO">GINZU_DEMO — Damodaran Course Reference</option>';
@@ -1575,6 +1591,23 @@
   async function runLiveValuation() {
     const input = document.getElementById('liveTickerInput');
     const ticker = (input.value || '').trim().toUpperCase();
+    if (STATE.showcase_mode) {
+      if (ticker) {
+        const match = (STATE.screener || []).find(r => r.ticker === ticker);
+        if (match) {
+          const sel = document.getElementById('savedSelect');
+          if (sel) sel.value = ticker;
+          await loadSelectedTicker(ticker);
+          showStatus(`Loaded pre-computed study for ${ticker}. Live Gemini + SEC EDGAR generation is disabled in the public showcase — explore all ${STATE.screener.length} saved studies & the interactive What-If sandbox.`);
+          return;
+        }
+      }
+      showStatus(
+        `Public Showcase Mode: Live AI valuations are disabled to protect API credits. Select any of the ${(STATE.screener || []).length || 347} pre-computed studies above, adjust assumptions in the What-If & Heatmaps tab, or clone github.com/iam-tanveer/valuation-studio to run live Gemini + SEC EDGAR valuations locally.`,
+        false
+      );
+      return;
+    }
     if (!ticker) {
       showStatus('Please enter a ticker symbol (e.g. CRM, AMGN, GGG).', true);
       return;
