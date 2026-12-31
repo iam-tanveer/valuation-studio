@@ -21,6 +21,7 @@ industry_map_cache.json
 # Course materials and local workspace helpers
 Valuation Course/
 .scratch/
+.impeccable/
 AGENTS.md
 GLOSSARY.md
 docs/agents/

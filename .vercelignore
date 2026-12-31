@@ -9,6 +9,9 @@ __pycache__
 *.log
 tests
 .scratch
+.impeccable
+DESIGN.md
+PRODUCT.md
 Valuation Course
 docs
 AGENTS.md
